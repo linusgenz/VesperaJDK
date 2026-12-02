@@ -1,0 +1,8 @@
+build-host/
+build-vespera/
+cmake-build-*/
+host-image/
+jdk8u/build/
+.idea/
+*.class
+*.asm

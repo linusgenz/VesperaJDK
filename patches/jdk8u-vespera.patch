@@ -1,0 +1,581 @@
+diff --git a/hotspot/src/os/linux/vm/os_linux.cpp b/hotspot/src/os/linux/vm/os_linux.cpp
+index 742e17d1..4bf7417c 100644
+--- a/hotspot/src/os/linux/vm/os_linux.cpp
++++ b/hotspot/src/os/linux/vm/os_linux.cpp
+@@ -100,6 +100,10 @@
+ # include <sys/ipc.h>
+ # include <sys/shm.h>
+ # include <link.h>
++#ifdef __vespera__
++# include <unit.h>
++# include <realm.h>
++#endif
+ # include <stdint.h>
+ # include <inttypes.h>
+ # include <sys/ioctl.h>
+@@ -114,6 +118,10 @@ PRAGMA_FORMAT_MUTE_WARNINGS_FOR_GCC
+   #include <sched.h>
+ #endif
+ 
++#ifdef __vespera__
++#include "jni_static.h"
++#endif
++
+ // if RUSAGE_THREAD for getrusage() has not been defined, do it here. The code calling
+ // getrusage() is prepared to handle the associated failure.
+ #ifndef RUSAGE_THREAD
+@@ -288,6 +296,9 @@ static char cpu_arch[] = HOTSPOT_LIB_ARCH;
+ // on NPTL, it returns the same pid for all threads, as required by POSIX.)
+ //
+ pid_t os::Linux::gettid() {
++#ifdef __vespera__
++  return (pid_t)get_unit_id();
++#else
+   int rslt = syscall(SYS_gettid);
+   if (rslt == -1) {
+      // old kernel, no NPTL support
+@@ -295,6 +306,7 @@ pid_t os::Linux::gettid() {
+   } else {
+      return (pid_t)rslt;
+   }
++#endif
+ }
+ 
+ // Returns the amount of swap currently configured, in bytes.
+@@ -1192,6 +1204,10 @@ void os::Linux::capture_initial_stack(size_t max_size) {
+   // /proc/<pid>/stat. If neither of them works, we use current stack pointer
+   // as a hint, which should work well in most cases.
+ 
++#ifdef __vespera__
++  uintptr_t stack_top = (uintptr_t)&rlim;
++  stack_size -= 16 * page_size();
++#else
+   uintptr_t stack_start;
+ 
+   // try __libc_stack_end first
+@@ -1329,6 +1345,7 @@ void os::Linux::capture_initial_stack(size_t max_size) {
+     stack_top = stack_start;
+     stack_size -= 16 * page_size();
+   }
++#endif
+ 
+   // stack_top could be partially down the page so align it
+   stack_top = align_size_up(stack_top, page_size());
+@@ -1391,7 +1408,20 @@ jlong os::javaTimeMillis() {
+ #define CLOCK_MONOTONIC (1)
+ #endif
+ 
++#ifdef __vespera__
++static int vespera_clock_gettime_wrapper(clockid_t clk_id, struct timespec* tp) {
++  return (::clock_gettime(clk_id, tp) == 0) ? 0 : -1;
++}
++#endif
++
+ void os::Linux::clock_init() {
++#ifdef __vespera__
++  struct timespec tp;
++  if (::clock_gettime(CLOCK_MONOTONIC, &tp) == 0) {
++    _clock_gettime = vespera_clock_gettime_wrapper;
++    return;
++  }
++#endif
+   // we do dlopen's in this particular order due to bug in linux
+   // dynamical loader (see 6348968) leading to crash on exit
+   void* handle = dlopen("librt.so.1", RTLD_LAZY);
+@@ -1430,7 +1460,9 @@ void os::Linux::clock_init() {
+           "be adversely affected if the time-of-day clock changes");
+ }
+ 
+-#ifndef SYS_clock_getres
++#ifdef __vespera__
++#define sys_clock_getres(x,y)  -1
++#elif !defined(SYS_clock_getres)
+ 
+ #if defined(IA32) || defined(AMD64) || defined(AARCH64)
+ #define SYS_clock_getres IA32_ONLY(266)  AMD64_ONLY(229) AARCH64_ONLY(114)
+@@ -1860,6 +1892,11 @@ class VM_LinuxDllLoad: public VM_Operation {
+ 
+ void * os::dll_load(const char *filename, char *ebuf, int ebuflen)
+ {
++#ifdef __vespera__
++  if (vespera_is_static_library_path(filename)) {
++    return vespera_static_process_handle();
++  }
++#endif
+   void * result = NULL;
+   bool load_attempted = false;
+ 
+@@ -2138,6 +2175,11 @@ void * os::Linux::dll_load_in_vmthread(const char *filename, char *ebuf, int ebu
+  * libdl.so, so always use locking for any version of glibc.
+  */
+ void* os::dll_lookup(void* handle, const char* name) {
++#ifdef __vespera__
++  if (handle == vespera_static_process_handle() || handle == RTLD_DEFAULT) {
++    return vespera_static_dlsym(name);
++  }
++#endif
+   pthread_mutex_lock(&dl_mutex);
+   void* res = dlsym(handle, name);
+   pthread_mutex_unlock(&dl_mutex);
+@@ -2145,7 +2187,11 @@ void* os::dll_lookup(void* handle, const char* name) {
+ }
+ 
+ void* os::get_default_process_handle() {
++#ifdef __vespera__
++  return vespera_static_process_handle();
++#else
+   return (void*)::dlopen(NULL, RTLD_LAZY);
++#endif
+ }
+ 
+ static bool _print_ascii_file(const char* filename, outputStream* st) {
+@@ -2457,6 +2503,20 @@ void os::jvm_path(char *buf, jint buflen) {
+     return;
+   }
+ 
++#ifdef __vespera__
++  {
++    const char* java_home = ::getenv("JAVA_HOME");
++    if (java_home != NULL && java_home[0] != '\0') {
++      jio_snprintf(buf, buflen, "%s/jre/lib/amd64/server/libjvm.so", java_home);
++    } else {
++      jio_snprintf(buf, buflen, "/usr/lib/jvm/openjdk-8/jre/lib/amd64/server/libjvm.so");
++    }
++    strncpy(saved_jvm_path, buf, MAXPATHLEN - 1);
++    saved_jvm_path[MAXPATHLEN - 1] = '\0';
++    return;
++  }
++#endif
++
+   char dli_fname[MAXPATHLEN];
+   bool ret = dll_address_to_library_name(
+                 CAST_FROM_FN_PTR(address, os::jvm_path),
+@@ -3010,7 +3070,11 @@ int os::Linux::sched_getcpu_syscall(void) {
+ // Something to do with the numa-aware allocator needs these symbols
+ extern "C" JNIEXPORT void numa_warn(int number, char *where, ...) { }
+ extern "C" JNIEXPORT void numa_error(char *where) { }
++#ifdef __vespera__
++extern "C" JNIEXPORT int fork1() { errno = ENOSYS; return -1; }
++#else
+ extern "C" JNIEXPORT int fork1() { return fork(); }
++#endif
+ 
+ // Handle request to load libnuma symbol version 1.1 (API v1). If it fails
+ // load symbol from base version instead.
+@@ -6415,6 +6479,18 @@ extern char** environ;
+ int os::fork_and_exec(char* cmd, bool use_vfork_if_available) {
+   const char * argv[4] = {"sh", "-c", cmd, NULL};
+ 
++#ifdef __vespera__
++  (void)use_vfork_if_available;
++  int64_t rid = (int64_t)spawn_realm("/bin/sh", (char* const*)argv, environ, NULL);
++  if (rid < 0) {
++    return -1;
++  }
++  int status = 0;
++  if (wait_realm((RealmID)rid, &status, 0) < 0) {
++    return -1;
++  }
++  return status;
++#else
+   pid_t pid ;
+ 
+   if (use_vfork_if_available) {
+@@ -6466,6 +6542,7 @@ int os::fork_and_exec(char* cmd, bool use_vfork_if_available) {
+        return status;
+     }
+   }
++#endif
+ }
+ 
+ // is_headless_jre()
+diff --git a/hotspot/src/share/vm/oops/markOop.hpp b/hotspot/src/share/vm/oops/markOop.hpp
+index 649217c8..d393308e 100644
+--- a/hotspot/src/share/vm/oops/markOop.hpp
++++ b/hotspot/src/share/vm/oops/markOop.hpp
+@@ -104,7 +104,15 @@ class JavaThread;
+ class markOopDesc: public oopDesc {
+  private:
+   // Conversion
+-  uintptr_t value() const { return (uintptr_t) this; }
++  uintptr_t value() const {
++    uintptr_t v = (uintptr_t) this;
++#if defined(__clang__)
++    // Prevent Clang from assuming 8-byte alignment on `this` (markOop encodes
++    // 2-bit lock/monitor tags in the low bits of the pointer).
++    __asm__("" : "+r"(v));
++#endif
++    return v;
++  }
+ 
+  public:
+   // Constants
+diff --git a/jdk/src/share/native/common/check_version.c b/jdk/src/share/native/common/check_version.c
+index b92bd63c..b59769be 100644
+--- a/jdk/src/share/native/common/check_version.c
++++ b/jdk/src/share/native/common/check_version.c
+@@ -27,7 +27,11 @@
+ #include "jvm.h"
+ 
+ JNIEXPORT jint JNICALL
++#ifdef STATIC_BUILD
++JNI_OnLoad_java(JavaVM *vm, void *reserved)
++#else
+ JNI_OnLoad(JavaVM *vm, void *reserved)
++#endif
+ {
+     jint vm_version = JVM_GetInterfaceVersion();
+     if (vm_version != JVM_INTERFACE_VERSION) {
+@@ -40,5 +44,9 @@ JNI_OnLoad(JavaVM *vm, void *reserved)
+             (*env)->FatalError(env, buf);
+         }
+     }
++#ifdef STATIC_BUILD
++    return JNI_VERSION_1_8;
++#else
+     return JNI_VERSION_1_2;
++#endif
+ }
+diff --git a/jdk/src/share/native/java/net/net_util.c b/jdk/src/share/native/java/net/net_util.c
+index b1b8223a..38c40df3 100644
+--- a/jdk/src/share/native/java/net/net_util.c
++++ b/jdk/src/share/native/java/net/net_util.c
+@@ -38,7 +38,11 @@ JNIEXPORT jint JNICALL ipv6_available()
+ }
+ 
+ JNIEXPORT jint JNICALL
++#ifdef STATIC_BUILD
++JNI_OnLoad_net(JavaVM *vm, void *reserved)
++#else
+ JNI_OnLoad(JavaVM *vm, void *reserved)
++#endif
+ {
+     JNIEnv *env;
+     jclass iCls;
+@@ -50,7 +54,11 @@ JNI_OnLoad(JavaVM *vm, void *reserved)
+         if (JVM_InitializeSocketLibrary() < 0) {
+             JNU_ThrowByName(env, "java/lang/UnsatisfiedLinkError",
+                             "failed to initialize net library.");
++#ifdef STATIC_BUILD
++            return JNI_VERSION_1_8;
++#else
+             return JNI_VERSION_1_2;
++#endif
+         }
+     }
+     iCls = (*env)->FindClass(env, "java/lang/Boolean");
+@@ -70,7 +78,11 @@ JNI_OnLoad(JavaVM *vm, void *reserved)
+     platformInit();
+     parseExclusiveBindProperty(env);
+ 
++#ifdef STATIC_BUILD
++    return JNI_VERSION_1_8;
++#else
+     return JNI_VERSION_1_2;
++#endif
+ }
+ 
+ static int initialized = 0;
+diff --git a/jdk/src/solaris/native/common/jni_util_md.c b/jdk/src/solaris/native/common/jni_util_md.c
+index 598dc41e..94e2442e 100644
+--- a/jdk/src/solaris/native/common/jni_util_md.c
++++ b/jdk/src/solaris/native/common/jni_util_md.c
+@@ -28,6 +28,9 @@
+ #include "jni.h"
+ #include "jni_util.h"
+ #include "dlfcn.h"
++#ifdef __vespera__
++#include "jni_static.h"
++#endif
+ 
+ jstring nativeNewStringPlatform(JNIEnv *env, const char *str) {
+     return NULL;
+@@ -37,7 +40,7 @@ char* nativeGetStringPlatformChars(JNIEnv *env, jstring jstr, jboolean *isCopy)
+     return NULL;
+ }
+ 
+-#if defined(LINUX) && (defined(_GNU_SOURCE) || \
++#if defined(LINUX) && !defined(__vespera__) && (defined(_GNU_SOURCE) || \
+          (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE < 200112L \
+              && defined(_XOPEN_SOURCE) && _XOPEN_SOURCE < 600))
+ extern int __xpg_strerror_r(int, char *, size_t);
+@@ -45,6 +48,9 @@ extern int __xpg_strerror_r(int, char *, size_t);
+ #endif
+ 
+ void* getProcessHandle() {
++#ifdef __vespera__
++    return vespera_static_process_handle();
++#else
+     static void *procHandle = NULL;
+     if (procHandle != NULL) {
+         return procHandle;
+@@ -55,6 +61,7 @@ void* getProcessHandle() {
+     procHandle = (void*)dlopen(NULL, RTLD_LAZY);
+ #endif
+     return procHandle;
++#endif
+ }
+ 
+ void buildJniFunctionName(const char *sym, const char *cname,
+diff --git a/jdk/src/solaris/native/java/io/Console_md.c b/jdk/src/solaris/native/java/io/Console_md.c
+index 829ceada..e999c684 100644
+--- a/jdk/src/solaris/native/java/io/Console_md.c
++++ b/jdk/src/solaris/native/java/io/Console_md.c
+@@ -49,6 +49,21 @@ Java_java_io_Console_echo(JNIEnv *env,
+                           jclass cls,
+                           jboolean on)
+ {
++#ifdef __vespera__
++    tty_mode_t tio;
++    jboolean old;
++    int tty = fileno(stdin);
++    if (tcgetattr(tty, &tio) < 0) {
++        JNU_ThrowIOExceptionWithLastError(env, "tcgetattr failed");
++        return !on;
++    }
++    old = (tio.echo != 0) ? JNI_TRUE : JNI_FALSE;
++    tio.echo = on ? 1 : 0;
++    if (tcsetattr(tty, &tio) < 0) {
++        JNU_ThrowIOExceptionWithLastError(env, "tcsetattr failed");
++    }
++    return old;
++#else
+     struct termios tio;
+     jboolean old;
+     int tty = fileno(stdin);
+@@ -66,4 +81,5 @@ Java_java_io_Console_echo(JNIEnv *env,
+         JNU_ThrowIOExceptionWithLastError(env, "tcsetattr failed");
+     }
+     return old;
++#endif
+ }
+diff --git a/jdk/src/solaris/native/java/lang/UNIXProcess_md.c b/jdk/src/solaris/native/java/lang/UNIXProcess_md.c
+index 9b510ad3..170231a0 100644
+--- a/jdk/src/solaris/native/java/lang/UNIXProcess_md.c
++++ b/jdk/src/solaris/native/java/lang/UNIXProcess_md.c
+@@ -44,6 +44,10 @@
+ #include <signal.h>
+ #include <string.h>
+ 
++#ifdef __vespera__
++#include <realm.h>
++#endif
++
+ #if defined(__solaris__) || defined(_ALLBSD_SOURCE) || defined(_AIX)
+ #include <spawn.h>
+ #endif
+@@ -234,6 +238,13 @@ Java_java_lang_UNIXProcess_waitForProcessExit(JNIEnv* env,
+                                               jobject junk,
+                                               jint pid)
+ {
++#ifdef __vespera__
++    int status = 0;
++    if (wait_realm((RealmID)pid, &status, 0) < 0) {
++        return -1;
++    }
++    return (jint)status;
++#else
+     /* We used to use waitid() on Solaris, waitpid() on Linux, but
+      * waitpid() is more standard, so use it on all POSIX platforms. */
+     int status;
+@@ -271,6 +282,7 @@ Java_java_lang_UNIXProcess_waitForProcessExit(JNIEnv* env,
+          */
+         return status;
+     }
++#endif
+ }
+ 
+ static const char *
+@@ -398,7 +410,7 @@ __attribute_noinline__
+ #ifdef START_CHILD_USE_CLONE
+ static pid_t
+ cloneChild(ChildStuff *c) {
+-#ifdef __linux__
++#if defined(__linux__) && !defined(__vespera__)
+ #define START_CHILD_CLONE_STACK_SIZE (64 * 1024)
+     /*
+      * See clone(2).
+@@ -412,8 +424,8 @@ cloneChild(ChildStuff *c) {
+                  c->clone_stack + START_CHILD_CLONE_STACK_SIZE,
+                  CLONE_VFORK | CLONE_VM | SIGCHLD, c);
+ #else
+-/* not available on Solaris / Mac */
+-    assert(0);
++/* not available on Solaris / Mac / VesperaOS */
++    errno = ENOSYS;
+     return -1;
+ #endif
+ }
+@@ -421,6 +433,11 @@ cloneChild(ChildStuff *c) {
+ 
+ static pid_t
+ vforkChild(ChildStuff *c) {
++#ifdef __vespera__
++    (void)c;
++    errno = ENOSYS;
++    return -1;
++#else
+     volatile pid_t resultPid;
+ 
+     /*
+@@ -436,10 +453,16 @@ vforkChild(ChildStuff *c) {
+     }
+     assert(resultPid != 0);  /* childProcess never returns */
+     return resultPid;
++#endif
+ }
+ 
+ static pid_t
+ forkChild(ChildStuff *c) {
++#ifdef __vespera__
++    (void)c;
++    errno = ENOSYS;
++    return -1;
++#else
+     pid_t resultPid;
+ 
+     /*
+@@ -455,6 +478,7 @@ forkChild(ChildStuff *c) {
+     }
+     assert(resultPid != 0);  /* childProcess never returns */
+     return resultPid;
++#endif
+ }
+ 
+ #if defined(__solaris__) || defined(_ALLBSD_SOURCE) || defined(_AIX)
+@@ -665,7 +689,11 @@ Java_java_lang_UNIXProcess_forkAndExec(JNIEnv *env,
+     switch (readFully(fail[0], &errnum, sizeof(errnum))) {
+     case 0: break; /* Exec succeeded */
+     case sizeof(errnum):
++#ifdef __vespera__
++        wait_realm((RealmID)resultPid, NULL, 0);
++#else
+         waitpid(resultPid, NULL, 0);
++#endif
+         throwIOException(env, errnum, "Exec failed");
+         goto Catch;
+     default:
+diff --git a/jdk/src/solaris/native/java/lang/childproc.c b/jdk/src/solaris/native/java/lang/childproc.c
+index c0045d53..f87ccfbb 100644
+--- a/jdk/src/solaris/native/java/lang/childproc.c
++++ b/jdk/src/solaris/native/java/lang/childproc.c
+@@ -186,6 +186,10 @@ execve_as_traditional_shell_script(const char *file,
+                                    const char *argv[],
+                                    const char *const envp[])
+ {
++#ifdef __vespera__
++    (void)file; (void)argv; (void)envp;
++    errno = ENOSYS;
++#else
+     /* Use the extra word of space provided for us in argv by caller. */
+     const char *argv0 = argv[0];
+     const char *const *end = argv;
+@@ -198,6 +202,7 @@ execve_as_traditional_shell_script(const char *file,
+     /* Can't even exec /bin/sh?  Big trouble, but let's soldier on... */
+     memmove(argv+1, argv+2, (end-argv) * sizeof(*end));
+     argv[0] = argv0;
++#endif
+ }
+ 
+ /**
+@@ -209,6 +214,10 @@ execve_with_shell_fallback(int mode, const char *file,
+                            const char *argv[],
+                            const char *const envp[])
+ {
++#ifdef __vespera__
++    (void)mode; (void)file; (void)argv; (void)envp;
++    errno = ENOSYS;
++#else
+     if (mode == MODE_CLONE || mode == MODE_VFORK) {
+         /* shared address space; be very careful. */
+         execve(file, (char **) argv, (char **) envp);
+@@ -219,6 +228,7 @@ execve_with_shell_fallback(int mode, const char *file,
+         environ = (char **) envp;
+         execvp(file, (char **) argv);
+     }
++#endif
+ }
+ 
+ /**
+@@ -233,6 +243,11 @@ JDK_execvpe(int mode, const char *file,
+             const char *argv[],
+             const char *const envp[])
+ {
++#ifdef __vespera__
++    (void)mode; (void)file; (void)argv; (void)envp;
++    errno = ENOSYS;
++    return;
++#else
+     if (envp == NULL || (char **) envp == environ) {
+         execvp(file, (char **) argv);
+         return;
+@@ -302,6 +317,7 @@ JDK_execvpe(int mode, const char *file,
+         if (sticky_errno != 0)
+             errno = sticky_errno;
+     }
++#endif
+ }
+ 
+ /**
+diff --git a/jdk/src/solaris/native/java/lang/java_props_md.c b/jdk/src/solaris/native/java/lang/java_props_md.c
+index b03bd6ac..dc99fae7 100644
+--- a/jdk/src/solaris/native/java/lang/java_props_md.c
++++ b/jdk/src/solaris/native/java/lang/java_props_md.c
+@@ -462,7 +462,13 @@ GetJavaProperties(JNIEnv *env)
+ #else
+         struct utsname name;
+         uname(&name);
++#ifdef __vespera__
++        /* OpenJDK (DefaultFileSystemProvider, UNIXProcess, ...) as well as
++         * LWJGL 2 / Minecraft expect a recognized Unix os.name. */
++        sprops.os_name = "Linux";
++#else
+         sprops.os_name = strdup(name.sysname);
++#endif
+ #ifdef _AIX
+         {
+             char *os_version = malloc(strlen(name.version) +
+diff --git a/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c b/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c
+index 6da45921..764d5603 100644
+--- a/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c
++++ b/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c
+@@ -51,7 +51,7 @@
+ /**
+  * Creates a SDP socket.
+  */
+-static int create(JNIEnv* env)
++static int sdp_create(JNIEnv* env)
+ {
+     int s;
+ 
+@@ -88,7 +88,7 @@ static int create(JNIEnv* env)
+ JNIEXPORT jint JNICALL
+ Java_sun_net_sdp_SdpSupport_create0(JNIEnv *env, jclass cls)
+ {
+-    return create(env);
++    return sdp_create(env);
+ }
+ 
+ /**
+@@ -98,7 +98,7 @@ Java_sun_net_sdp_SdpSupport_create0(JNIEnv *env, jclass cls)
+ JNIEXPORT void JNICALL
+ Java_sun_net_sdp_SdpSupport_convert0(JNIEnv *env, jclass cls, int fd)
+ {
+-    int s = create(env);
++    int s = sdp_create(env);
+     if (s >= 0) {
+         socklen_t len;
+         int arg, res;
+diff --git a/jdk/src/solaris/native/sun/nio/fs/UnixNativeDispatcher.c b/jdk/src/solaris/native/sun/nio/fs/UnixNativeDispatcher.c
+index cb4cfc01..b4d4fc47 100644
+--- a/jdk/src/solaris/native/sun/nio/fs/UnixNativeDispatcher.c
++++ b/jdk/src/solaris/native/sun/nio/fs/UnixNativeDispatcher.c
+@@ -145,7 +145,7 @@ static int fstatat64_wrapper(int dfd, const char *path,
+ }
+ #endif
+ 
+-#if defined(__linux__) && defined(__x86_64__)
++#if defined(__linux__) && defined(__x86_64__) && !defined(__vespera__)
+ #define FSTATAT64_SYSCALL_AVAILABLE
+ static int fstatat64_wrapper(int dfd, const char *path,
+                              struct stat64 *statbuf, int flag)
