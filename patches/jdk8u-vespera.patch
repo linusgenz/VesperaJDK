@@ -276,6 +276,42 @@ index b1b8223a..38c40df3 100644
  }
  
  static int initialized = 0;
+diff --git a/jdk/src/share/native/sun/management/management.c b/jdk/src/share/native/sun/management/management.c
+index 65e073b6..d85a2575 100644
+--- a/jdk/src/share/native/sun/management/management.c
++++ b/jdk/src/share/native/sun/management/management.c
+@@ -31,11 +31,19 @@
+ #define ERR_MSG_SIZE 128
+ 
+ const JmmInterface* jmm_interface = NULL;
++#ifdef STATIC_BUILD
++static JavaVM* jvm = NULL;
++#else
+ JavaVM* jvm = NULL;
++#endif
+ jint jmm_version = 0;
+ 
+ JNIEXPORT jint JNICALL
++#ifdef STATIC_BUILD
++   JNI_OnLoad_management(JavaVM *vm, void *reserved) {
++#else
+    JNI_OnLoad(JavaVM *vm, void *reserved) {
++#endif
+     JNIEnv* env;
+ 
+     jvm = vm;
+@@ -50,7 +58,11 @@ JNIEXPORT jint JNICALL
+     }
+ 
+     jmm_version = jmm_interface->GetVersion(env);
++#ifdef STATIC_BUILD
++    return JNI_VERSION_1_8;
++#else
+     return (*env)->GetVersion(env);
++#endif
+ }
+ 
+ void throw_internal_error(JNIEnv* env, const char* msg) {
 diff --git a/jdk/src/solaris/native/common/jni_util_md.c b/jdk/src/solaris/native/common/jni_util_md.c
 index 598dc41e..94e2442e 100644
 --- a/jdk/src/solaris/native/common/jni_util_md.c
@@ -518,10 +554,38 @@ index c0045d53..f87ccfbb 100644
  
  /**
 diff --git a/jdk/src/solaris/native/java/lang/java_props_md.c b/jdk/src/solaris/native/java/lang/java_props_md.c
-index b03bd6ac..dc99fae7 100644
+index b03bd6ac..db26c3ac 100644
 --- a/jdk/src/solaris/native/java/lang/java_props_md.c
 +++ b/jdk/src/solaris/native/java/lang/java_props_md.c
-@@ -462,7 +462,13 @@ GetJavaProperties(JNIEnv *env)
+@@ -394,7 +394,11 @@ GetJavaProperties(JNIEnv *env)
+     }
+ 
+     /* tmp dir */
++#ifdef __vespera__
++    sprops.tmp_dir = "/tmp";
++#else
+     sprops.tmp_dir = P_tmpdir;
++#endif
+ #ifdef MACOSX
+     /* darwin has a per-user temp dir */
+     static char tmp_path[PATH_MAX];
+@@ -424,11 +428,15 @@ GetJavaProperties(JNIEnv *env)
+     sprops.awt_headless = isInAquaSession() ? NULL : "true";
+ #else
+     sprops.graphics_env = "sun.awt.X11GraphicsEnvironment";
++#ifdef __vespera__
++    sprops.awt_toolkit = "sun.awt.HToolkit";
++#else
+ #ifdef JAVASE_EMBEDDED
+     sprops.awt_toolkit = getEmbeddedToolkit();
+     if (sprops.awt_toolkit == NULL) // default as below
+ #endif
+     sprops.awt_toolkit = "sun.awt.X11.XToolkit";
++#endif
+ #endif
+ 
+     /* This is used only for debugging of font problems. */
+@@ -462,7 +470,13 @@ GetJavaProperties(JNIEnv *env)
  #else
          struct utsname name;
          uname(&name);
@@ -535,6 +599,216 @@ index b03bd6ac..dc99fae7 100644
  #ifdef _AIX
          {
              char *os_version = malloc(strlen(name.version) +
+diff --git a/jdk/src/solaris/native/sun/awt/HeadlessToolkit.c b/jdk/src/solaris/native/sun/awt/HeadlessToolkit.c
+index fd17f3b8..57d33f16 100644
+--- a/jdk/src/solaris/native/sun/awt/HeadlessToolkit.c
++++ b/jdk/src/solaris/native/sun/awt/HeadlessToolkit.c
+@@ -31,14 +31,24 @@
+ extern JavaVM *jvm;
+ 
+ JNIEXPORT jint JNICALL
++#ifdef STATIC_BUILD
++JNI_OnLoad_awt_headless(JavaVM *vm, void *reserved)
++#else
+ JNI_OnLoad(JavaVM *vm, void *reserved)
++#endif
+ {
+     jvm = vm;
++#ifdef STATIC_BUILD
++    return JNI_VERSION_1_8;
++#else
+     return JNI_VERSION_1_2;
++#endif
+ }
+ 
++#ifndef STATIC_BUILD
+ JNIEXPORT jboolean JNICALL AWTIsHeadless() {
+     return JNI_TRUE;
+ }
++#endif
+ 
+ #endif
+diff --git a/jdk/src/solaris/native/sun/awt/awt_LoadLibrary.c b/jdk/src/solaris/native/sun/awt/awt_LoadLibrary.c
+index 59483027..3bc96550 100644
+--- a/jdk/src/solaris/native/sun/awt/awt_LoadLibrary.c
++++ b/jdk/src/solaris/native/sun/awt/awt_LoadLibrary.c
+@@ -94,6 +94,10 @@ JNIEXPORT jboolean JNICALL AWTIsHeadless() {
+   #define HEADLESS_PATH "/libawt_headless.so"
+ #endif
+ 
++#ifdef STATIC_BUILD
++extern JNIEXPORT jint JNICALL JNI_OnLoad_awt_headless(JavaVM *vm, void *reserved);
++#endif
++
+ jint
+ AWT_OnLoad(JavaVM *vm, void *reserved)
+ {
+@@ -110,11 +114,37 @@ AWT_OnLoad(JavaVM *vm, void *reserved)
+ 
+     if (awtHandle != NULL) {
+         /* Avoid several loading attempts */
++#ifdef STATIC_BUILD
++        return JNI_VERSION_1_8;
++#else
+         return JNI_VERSION_1_2;
++#endif
+     }
+ 
+     jvm = vm;
+ 
++#ifdef STATIC_BUILD
++    /* Statically linked headless AWT: skip dladdr/dlopen and initialize
++     * the builtin headless toolkit directly. */
++    fmProp = (*env)->NewStringUTF(env, "sun.font.fontmanager");
++    CHECK_EXCEPTION_FATAL(env, "Could not allocate font manager property");
++    fmanager = (*env)->NewStringUTF(env, "sun.awt.X11FontManager");
++    CHECK_EXCEPTION_FATAL(env, "Could not allocate font manager name");
++    if (fmanager && fmProp) {
++        JNU_CallStaticMethodByName(env, NULL, "java/lang/System", "setProperty",
++                                   "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
++                                   fmProp, fmanager);
++        CHECK_EXCEPTION_FATAL(env, "Could not allocate set properties");
++    }
++    if (fmProp) {
++        (*env)->DeleteLocalRef(env, fmProp);
++    }
++    if (fmanager) {
++        (*env)->DeleteLocalRef(env, fmanager);
++    }
++    awtHandle = (void *)1;
++    return JNI_OnLoad_awt_headless(vm, reserved);
++#else
+     /* Get address of this library and the directory containing it. */
+     dladdr((void *)AWT_OnLoad, &dlinfo);
+     realpath((char *)dlinfo.dli_fname, buf);
+@@ -171,10 +201,15 @@ AWT_OnLoad(JavaVM *vm, void *reserved)
+     awtHandle = dlopen(buf, RTLD_LAZY | RTLD_GLOBAL);
+ 
+     return JNI_VERSION_1_2;
++#endif
+ }
+ 
+ JNIEXPORT jint JNICALL
++#ifdef STATIC_BUILD
++JNI_OnLoad_awt(JavaVM *vm, void *reserved)
++#else
+ JNI_OnLoad(JavaVM *vm, void *reserved)
++#endif
+ {
+     return AWT_OnLoad(vm, reserved);
+ }
+diff --git a/jdk/src/solaris/native/sun/awt/awt_Mlib.c b/jdk/src/solaris/native/sun/awt/awt_Mlib.c
+index 57bcaaed..f96beb26 100644
+--- a/jdk/src/solaris/native/sun/awt/awt_Mlib.c
++++ b/jdk/src/solaris/native/sun/awt/awt_Mlib.c
+@@ -151,6 +151,7 @@ mlib_stop_timer awt_setMlibStopTimer() {
+ 
+ static void start_timer(int numsec)
+ {
++#ifndef __vespera__
+     struct itimerval interval;
+ 
+     interval.it_interval.tv_sec = numsec;
+@@ -158,11 +159,15 @@ static void start_timer(int numsec)
+     interval.it_value.tv_sec = numsec;
+     interval.it_value.tv_usec = 0;
+     setitimer(ITIMER_REAL, &interval, 0);
++#else
++    (void)numsec;
++#endif
+ }
+ 
+ 
+ static void stop_timer(int numsec, int ntimes)
+ {
++#ifndef __vespera__
+     struct itimerval interval;
+     double sec;
+ 
+@@ -176,4 +181,8 @@ static void stop_timer(int numsec, int ntimes)
+     interval.it_value.tv_sec = 0;
+     interval.it_value.tv_usec = 0;
+     setitimer(ITIMER_PROF, &interval, 0);
++#else
++    (void)numsec;
++    (void)ntimes;
++#endif
+ }
+diff --git a/jdk/src/solaris/native/sun/awt/fontpath.c b/jdk/src/solaris/native/sun/awt/fontpath.c
+index 66db1911..61719c19 100644
+--- a/jdk/src/solaris/native/sun/awt/fontpath.c
++++ b/jdk/src/solaris/native/sun/awt/fontpath.c
+@@ -569,6 +569,33 @@ JNIEXPORT jstring JNICALL Java_sun_awt_FcFontManager_getFontPathNative
+     return ret;
+ }
+ 
++#ifdef __vespera__
++static char **getFontConfigLocations(void) {
++    return NULL;
++}
++
++JNIEXPORT jint JNICALL
++Java_sun_font_FontConfigManager_getFontConfigAASettings
++(JNIEnv *env, jclass obj, jstring localeStr, jstring fcNameStr) {
++    (void)env; (void)obj; (void)localeStr; (void)fcNameStr;
++    return -1;
++}
++
++JNIEXPORT jint JNICALL
++Java_sun_font_FontConfigManager_getFontConfigVersion
++    (JNIEnv *env, jclass obj) {
++    (void)env; (void)obj;
++    return 0;
++}
++
++JNIEXPORT void JNICALL
++Java_sun_font_FontConfigManager_getFontConfig
++(JNIEnv *env, jclass obj, jstring localeStr, jobject fcInfoObj,
++ jobjectArray fcCompFontArray, jboolean includeFallbacks) {
++    (void)env; (void)obj; (void)localeStr; (void)fcInfoObj;
++    (void)fcCompFontArray; (void)includeFallbacks;
++}
++#else
+ #include <dlfcn.h>
+ 
+ #include <fontconfig/fontconfig.h>
+@@ -1373,3 +1400,4 @@ Java_sun_font_FontConfigManager_getFontConfig
+     }
+     closeFontConfig(libfontconfig, JNI_TRUE);
+ }
++#endif /* __vespera__ */
+diff --git a/jdk/src/solaris/native/sun/awt/utility/rect.h b/jdk/src/solaris/native/sun/awt/utility/rect.h
+index ceea38f4..56ac14fa 100644
+--- a/jdk/src/solaris/native/sun/awt/utility/rect.h
++++ b/jdk/src/solaris/native/sun/awt/utility/rect.h
+@@ -28,7 +28,7 @@
+ #ifndef _AWT_RECT_H
+ #define _AWT_RECT_H
+ 
+-#ifndef MACOSX
++#if !defined(MACOSX) && !defined(HEADLESS)
+ #include <X11/Xlib.h>
+ typedef XRectangle RECT_T;
+ #else
+diff --git a/jdk/src/solaris/native/sun/java2d/x11/X11SurfaceData.h b/jdk/src/solaris/native/sun/java2d/x11/X11SurfaceData.h
+index cc8ae6a9..4b1e414e 100644
+--- a/jdk/src/solaris/native/sun/java2d/x11/X11SurfaceData.h
++++ b/jdk/src/solaris/native/sun/java2d/x11/X11SurfaceData.h
+@@ -30,11 +30,13 @@
+ 
+ #include <jdga.h>
+ 
+-#ifdef HEADLESS
++#if defined(HEADLESS) && !defined(__vespera__)
+ #include "GLXGraphicsConfig.h"
+ #endif
+ 
++#ifndef HEADLESS
+ #include <X11/extensions/Xrender.h>
++#endif
+ 
+ /**
+  * This include file contains support declarations for loops using the
 diff --git a/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c b/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c
 index 6da45921..764d5603 100644
 --- a/jdk/src/solaris/native/sun/net/sdp/SdpSupport.c

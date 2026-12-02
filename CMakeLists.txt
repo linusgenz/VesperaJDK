@@ -414,6 +414,172 @@ target_compile_options(jdk_nio PRIVATE
     ${JDK_COMMON_FLAGS}
 )
 
+# ── libmanagement.a (java.lang.management / sun.management JNI) ─
+set(LIBMANAGEMENT_SRC_DIRS
+    "${JDK_SRC}/share/native/sun/management"
+    "${JDK_SRC}/solaris/native/sun/management"
+)
+
+set(LIBMANAGEMENT_SOURCES "")
+foreach(_dir IN LISTS LIBMANAGEMENT_SRC_DIRS)
+    file(GLOB _srcs CONFIGURE_DEPENDS "${_dir}/*.c")
+    list(APPEND LIBMANAGEMENT_SOURCES ${_srcs})
+endforeach()
+
+list(FILTER LIBMANAGEMENT_SOURCES EXCLUDE REGEX "/(SolarisOperatingSystem|MacosxOperatingSystem)\\.c$")
+
+add_library(jdk_management STATIC ${LIBMANAGEMENT_SOURCES})
+set_target_properties(jdk_management PROPERTIES OUTPUT_NAME "management")
+
+target_include_directories(jdk_management PRIVATE
+    ${JDK_CORE_COMMON_INCLUDES}
+    ${LIBMANAGEMENT_SRC_DIRS}
+)
+
+target_compile_definitions(jdk_management PRIVATE
+    ${JDK_CORE_COMMON_DEFS}
+)
+
+target_compile_options(jdk_management PRIVATE
+    ${JDK_COMMON_FLAGS}
+)
+
+# ── libawt.a (core Java2D / BufferedImage / ImageIO software loops)
+set(LIBAWT_INCLUDES
+    ${JDK_CORE_COMMON_INCLUDES}
+    "${JDK_SRC}/share/native/sun/awt"
+    "${JDK_SRC}/solaris/native/sun/awt"
+    "${JDK_SRC}/share/native/sun/awt/image"
+    "${JDK_SRC}/share/native/sun/awt/image/gif"
+    "${JDK_SRC}/share/native/sun/awt/image/cvutils"
+    "${JDK_SRC}/share/native/sun/awt/medialib"
+    "${JDK_SRC}/share/native/sun/awt/debug"
+    "${JDK_SRC}/share/native/sun/awt/utility"
+    "${JDK_SRC}/share/native/sun/java2d"
+    "${JDK_SRC}/solaris/native/sun/java2d"
+    "${JDK_SRC}/share/native/sun/java2d/loops"
+    "${JDK_SRC}/share/native/sun/java2d/pipe"
+    "${JDK_SRC}/share/native/sun/java2d/opengl"
+    "${JDK_SRC}/solaris/native/sun/java2d/opengl"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11"
+    "${JDK_SRC}/solaris/native/sun/jdga"
+    "${JDK_SRC}/share/native/sun/font"
+    "${JDK_SRC}/solaris/native/sun/font"
+)
+
+set(LIBAWT_SOURCES
+    "${JDK_SRC}/share/native/sun/awt/image/gif/gifdecoder.c"
+    "${JDK_SRC}/share/native/sun/awt/image/imageInitIDs.c"
+    "${JDK_SRC}/share/native/sun/awt/image/cvutils/img_globals.c"
+    "${JDK_SRC}/share/native/sun/java2d/SurfaceData.c"
+    "${JDK_SRC}/share/native/sun/java2d/pipe/Region.c"
+    "${JDK_SRC}/share/native/sun/awt/image/BufImgSurfaceData.c"
+    "${JDK_SRC}/share/native/sun/java2d/Disposer.c"
+    "${JDK_SRC}/share/native/sun/java2d/Trace.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/GraphicsPrimitiveMgr.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Blit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/BlitBg.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ScaledBlit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FillRect.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FillSpans.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FillParallelogram.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/DrawParallelogram.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/DrawLine.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/DrawRect.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/DrawPolygons.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/DrawPath.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FillPath.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ProcessPath.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/MaskBlit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/MaskFill.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/TransformHelper.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/AlphaMath.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/AlphaMacros.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/AnyByte.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ByteBinary1Bit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ByteBinary2Bit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ByteBinary4Bit.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ByteIndexed.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ByteGray.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Index8Gray.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Index12Gray.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/AnyShort.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Ushort555Rgb.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Ushort565Rgb.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Ushort4444Argb.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Ushort555Rgbx.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/UshortGray.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/UshortIndexed.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Any3Byte.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/ThreeByteBgr.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/AnyInt.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntArgb.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntArgbPre.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntArgbBm.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntRgb.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntBgr.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/IntRgbx.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/Any4Byte.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FourByteAbgr.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/FourByteAbgrPre.c"
+    "${JDK_SRC}/share/native/sun/java2d/pipe/BufferedMaskBlit.c"
+    "${JDK_SRC}/share/native/sun/java2d/pipe/BufferedRenderPipe.c"
+    "${JDK_SRC}/share/native/sun/java2d/pipe/ShapeSpanIterator.c"
+    "${JDK_SRC}/share/native/sun/java2d/pipe/SpanClipRenderer.c"
+    "${JDK_SRC}/share/native/sun/awt/image/awt_ImageRep.c"
+    "${JDK_SRC}/share/native/sun/awt/medialib/awt_ImagingLib.c"
+    "${JDK_SRC}/solaris/native/sun/awt/awt_Mlib.c"
+    "${JDK_SRC}/share/native/sun/awt/image/awt_parseImage.c"
+    "${JDK_SRC}/share/native/sun/awt/image/DataBufferNative.c"
+    "${JDK_SRC}/share/native/sun/awt/image/dither.c"
+    "${JDK_SRC}/share/native/sun/awt/debug/debug_assert.c"
+    "${JDK_SRC}/share/native/sun/awt/debug/debug_mem.c"
+    "${JDK_SRC}/share/native/sun/awt/debug/debug_trace.c"
+    "${JDK_SRC}/share/native/sun/awt/debug/debug_util.c"
+    "${JDK_SRC}/solaris/native/sun/awt/awt_LoadLibrary.c"
+    "${JDK_SRC}/solaris/native/sun/awt/initIDs.c"
+    "${JDK_SRC}/share/native/sun/awt/image/cvutils/img_colors.c"
+    "${JDK_SRC}/share/native/sun/java2d/loops/MapAccelFunc.c"
+)
+
+add_library(jdk_awt STATIC ${LIBAWT_SOURCES})
+set_target_properties(jdk_awt PROPERTIES OUTPUT_NAME "awt")
+
+target_include_directories(jdk_awt PRIVATE ${LIBAWT_INCLUDES})
+target_compile_definitions(jdk_awt PRIVATE
+    ${JDK_CORE_COMMON_DEFS}
+    HEADLESS=true
+    __MEDIALIB_OLD_NAMES
+    __USE_J2D_NAMES
+    MLIB_NO_LIBSUNMATH
+)
+target_compile_options(jdk_awt PRIVATE ${JDK_COMMON_FLAGS})
+
+# ── libawt_headless.a (Headless AWT toolkit, zero X11 deps) ─────
+set(LIBAWT_HEADLESS_SOURCES
+    "${JDK_SRC}/solaris/native/sun/awt/awt_Font.c"
+    "${JDK_SRC}/solaris/native/sun/awt/HeadlessToolkit.c"
+    "${JDK_SRC}/solaris/native/sun/awt/fontpath.c"
+    "${JDK_SRC}/solaris/native/sun/awt/VDrawingArea.c"
+    "${JDK_SRC}/solaris/native/sun/awt/X11Color.c"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11/X11Renderer.c"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11/X11PMBlitLoops.c"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11/X11SurfaceData.c"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11/X11FontScaler_md.c"
+    "${JDK_SRC}/solaris/native/sun/java2d/x11/X11TextRenderer_md.c"
+)
+
+add_library(jdk_awt_headless STATIC ${LIBAWT_HEADLESS_SOURCES})
+set_target_properties(jdk_awt_headless PROPERTIES OUTPUT_NAME "awt_headless")
+
+target_include_directories(jdk_awt_headless PRIVATE ${LIBAWT_INCLUDES})
+target_compile_definitions(jdk_awt_headless PRIVATE
+    ${JDK_CORE_COMMON_DEFS}
+    HEADLESS=true
+    PACKAGE_PATH=""
+)
+target_compile_options(jdk_awt_headless PRIVATE ${JDK_COMMON_FLAGS})
+
 # ────────────────────────────────────────────────────────────────
 # Layer 3: Static-JNI Symbol Table + `java` Launcher Executable
 # ────────────────────────────────────────────────────────────────
@@ -431,6 +597,9 @@ add_custom_command(
         "$<TARGET_FILE:jdk_verify>"
         "$<TARGET_FILE:jdk_net>"
         "$<TARGET_FILE:jdk_nio>"
+        "$<TARGET_FILE:jdk_management>"
+        "$<TARGET_FILE:jdk_awt>"
+        "$<TARGET_FILE:jdk_awt_headless>"
     DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_static_jni_table.py"
         jdk_java
@@ -438,6 +607,9 @@ add_custom_command(
         jdk_verify
         jdk_net
         jdk_nio
+        jdk_management
+        jdk_awt
+        jdk_awt_headless
     COMMENT "Generating Static-JNI lookup table (vespera_jni_table.c)"
     VERBATIM
 )
@@ -463,6 +635,9 @@ set(VESPERA_JVM_LINK_LIBS
     jdk_java
     jdk_net
     jdk_nio
+    jdk_management
+    jdk_awt
+    jdk_awt_headless
     jdk_zip
     jdk_verify
     jdk_fdlibm

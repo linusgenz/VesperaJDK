@@ -118,6 +118,8 @@ int main(int argc, char **argv) {
     int is_jar = 0;
     int has_classpath = 0;
     int has_java_home = 0;
+    int has_headless = 0;
+    int has_egd = 0;
     const char *main_target = NULL;
     int app_arg_start = argc;
 
@@ -162,6 +164,10 @@ int main(int argc, char **argv) {
                 has_java_home = 1;
             } else if (strncmp(arg, "-Djava.class.path=", 18) == 0) {
                 has_classpath = 1;
+            } else if (strncmp(arg, "-Djava.awt.headless=", 20) == 0) {
+                has_headless = 1;
+            } else if (strncmp(arg, "-Djava.security.egd=", 20) == 0) {
+                has_egd = 1;
             }
             /* Skip launcher-only flags that HotSpot does not parse */
             if (strcmp(arg, "-server") == 0 || strcmp(arg, "-client") == 0 || strcmp(arg, "-zero") == 0) {
@@ -198,6 +204,14 @@ int main(int argc, char **argv) {
         char *opt = dup_concat("-Djava.class.path=", (env_cp && env_cp[0]) ? env_cp : ".");
         owned_strs[n_owned++] = opt;
         vm_opts[n_opts++].optionString = opt;
+    }
+
+    if (!has_headless) {
+        vm_opts[n_opts++].optionString = "-Djava.awt.headless=true";
+    }
+
+    if (!has_egd) {
+        vm_opts[n_opts++].optionString = "-Djava.security.egd=file:/dev/./urandom";
     }
 
     JavaVMInitArgs vm_args;
